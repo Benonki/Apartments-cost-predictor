@@ -5,6 +5,7 @@ from tkinter import ttk, messagebox
 
 from TableTab import TableTab
 from NumericTab import NumericTab
+from LassoTab import LassoTab
 
 
 DB_FILE = Path(__file__).resolve().parent.parent / "apartments.db"
@@ -84,6 +85,9 @@ class ApartmentsApp(tk.Tk):
 
         self.numeric_tab = NumericTab(self.notebook, self.connection)
         self.notebook.add(self.numeric_tab, text="Dane numeryczne")
+
+        self.lasso_tab = LassoTab(self.notebook, self.connection)
+        self.notebook.add(self.lasso_tab, text="Regresja Lasso")
 
     def open_database(self):
         if not DB_FILE.exists():
