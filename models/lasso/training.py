@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import warnings
+from time import perf_counter
 
 import numpy as np
 import pandas as pd
@@ -11,8 +12,14 @@ from sklearn.exceptions import ConvergenceWarning
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
 NUMERIC = ('area_m2', 'rooms', 'build_year', 'centre_distance_km')
-FEATURES = (*NUMERIC, 'suburb', 'property_type')
-TARGET = 'price_aud'
+DATASETS = {
+    'Polska': {'table': 'apartments', 'location': 'city', 'target': 'price_pln', 'currency': 'PLN'},
+    'Melbourne': {'table': 'apartments_melbourne', 'location': 'suburb', 'target': 'price_aud', 'currency': 'AUD'},
+}
+
+
+def dataset_features(dataset):
+    return (*NUMERIC, DATASETS[dataset]['location'], 'property_type')
 
 
 @dataclass
@@ -29,10 +36,23 @@ class TrainingResult:
     X_test: pd.DataFrame
     y_test: pd.Series
     converged: bool
+    dataset: str
+    elapsed: float
 
     def predict(self, frame):
         scaled = self.model.predict(self.preprocessor.transform(frame[self.features]))
         return self.target_scaler.inverse_transform(scaled.reshape(-1, 1)).ravel()
+
+    def test(self):
+        predicted = self.predict(self.X_test)
+        return metrics(self.y_test, predicted), predicted
+
+    def categories(self):
+        categorical = [f for f in self.features if f not in NUMERIC]
+        if not categorical:
+            return {}
+        encoder = self.preprocessor.named_transformers_['cat']
+        return dict(zip(categorical, encoder.categories_))
 
 
 def metrics(y, pred):
@@ -43,13 +63,20 @@ def metrics(y, pred):
     }
 
 
-def load_data(connection, features):
-    if not features or not set(features) <= set(FEATURES):
+def load_data(connection, features, dataset='Melbourne'):
+    config = DATASETS[dataset]
+    all_features = dataset_features(dataset)
+    target = config['target']
+
+    if not features or not set(features) <= set(all_features):
         raise ValueError('Wybierz poprawne cechy.')
 
-    frame = pd.read_sql_query('SELECT * FROM apartments_melbourne', connection)
-    flags = ['price_aud_imputed', *[f'{f}_imputed' for f in features if f in NUMERIC]]
-    return frame.loc[~frame[flags].astype(bool).any(axis=1), [*features, TARGET]].dropna().copy()
+    # Wspólny zestaw rekordów, aby zmiana cech nie zmieniała podziału danych.
+    frame = pd.read_sql_query(f"SELECT * FROM {config['table']} ORDER BY id", connection)
+    flags = [f'{target}_imputed', *[f'{f}_imputed' for f in NUMERIC]]
+    valid = ~frame[flags].astype(bool).any(axis=1)
+    frame = frame.loc[valid, [*all_features, target]].dropna()
+    return frame[[*features, target]].copy()
 
 
 def train_lasso(
@@ -61,6 +88,7 @@ def train_lasso(
     scaling='Z-score',
     seed=42,
     progress=None,
+    dataset='Melbourne',
 ):
     if (
         not np.isfinite(alpha)
@@ -74,7 +102,9 @@ def train_lasso(
     if len(frame) < 30:
         raise ValueError('Potrzeba co najmniej 30 poprawnych rekordów.')
 
-    X, y = (frame[features], frame[TARGET].astype(float))
+    started = perf_counter()
+    target = DATASETS[dataset]['target']
+    X, y = frame[features], frame[target].astype(float)
     X_train, X_rest, y_train, y_rest = train_test_split(X, y, test_size=0.3, random_state=seed)
     X_val, X_test, y_val, y_test = train_test_split(X_rest, y_rest, test_size=1 / 3, random_state=seed)
 
@@ -136,4 +166,6 @@ def train_lasso(
         X_test.copy(),
         y_test.copy(),
         converged,
+        dataset,
+        perf_counter() - started,
     )
