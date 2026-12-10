@@ -58,3 +58,9 @@ A Python-based application for analyzing and predicting apartment prices in Pola
    python main.py
    ```
    
+## 🖼️ Showcase
+
+<div align="center">
+  <img src="https://github.com/Benonki/Portfolio/blob/main/StronaGlowna/sc/apartmentsPred.png" alt="Preview of My Project">
+</div>
+
