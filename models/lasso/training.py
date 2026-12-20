@@ -71,7 +71,7 @@ def load_data(connection, features, dataset='Melbourne'):
     if not features or not set(features) <= set(all_features):
         raise ValueError('Wybierz poprawne cechy.')
 
-    # Wspólny zestaw rekordów, aby zmiana cech nie zmieniała podziału danych.
+    
     frame = pd.read_sql_query(f"SELECT * FROM {config['table']} ORDER BY id", connection)
     flags = [f'{target}_imputed', *[f'{f}_imputed' for f in NUMERIC]]
     valid = ~frame[flags].astype(bool).any(axis=1)

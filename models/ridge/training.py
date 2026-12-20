@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from time import perf_counter
 
 import numpy as np
 import pandas as pd
@@ -8,10 +9,19 @@ from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import MinMaxScaler, OneHotEncoder, StandardScaler
 
-
 NUMERIC = ('area_m2', 'rooms', 'build_year', 'centre_distance_km')
-FEATURES = (*NUMERIC, 'city', 'property_type')
-TARGET = 'price_pln'
+DATASETS = {
+    'Polska': {'table': 'apartments', 'location': 'city', 'target': 'price_pln', 'currency': 'PLN'},
+    'Melbourne': {'table': 'apartments_melbourne', 'location': 'suburb', 'target': 'price_aud', 'currency': 'AUD'},
+}
+
+
+def dataset_features(dataset):
+    return (*NUMERIC, DATASETS[dataset]['location'], 'property_type')
+
+
+FEATURES = dataset_features('Polska')
+TARGET = DATASETS['Polska']['target']
 
 
 @dataclass
@@ -39,10 +49,20 @@ class TrainingResult:
     X_test: pd.DataFrame
     y_test: pd.Series
     converged: bool
+    dataset: str
+    elapsed: float
+    test_predictions: np.ndarray
 
     def predict(self, frame):
         scaled = self.model.predict(self.preprocessor.transform(frame[self.features]))
         return self.target_scaler.inverse_transform(scaled.reshape(-1, 1)).ravel()
+
+    def categories(self):
+        categorical = [f for f in self.features if f not in NUMERIC]
+        if not categorical:
+            return {}
+        encoder = self.preprocessor.named_transformers_['cat']
+        return dict(zip(categorical, encoder.categories_))
 
 
 def metrics(y, pred):
@@ -53,22 +73,34 @@ def metrics(y, pred):
     }
 
 
-def load_data(connection, features):
-    if not features or not set(features) <= set(FEATURES) or len(set(features)) != len(features):
+def validate_features(features, dataset):
+    if dataset not in DATASETS:
+        raise ValueError('Wybierz poprawny zbiór danych.')
+    if not features or not set(features) <= set(dataset_features(dataset)) or len(set(features)) != len(features):
         raise ValueError('Wybierz poprawne, niepowtarzające się cechy wejściowe.')
-    features = list(features)
-    frame = pd.read_sql_query('SELECT * FROM apartments', connection)
-    flags = [f'{TARGET}_imputed', *[f'{f}_imputed' for f in features if f in NUMERIC]]
-    original = ~frame[flags].fillna(1).ne(0).any(axis=1)
-    return frame.loc[original, [*features, TARGET]].dropna().copy()
+
+
+def load_data(connection, features, dataset='Polska'):
+    validate_features(features, dataset)
+    config = DATASETS[dataset]
+    all_features = dataset_features(dataset)
+    target = config['target']
+
+    
+    frame = pd.read_sql_query(f"SELECT * FROM {config['table']} ORDER BY id", connection)
+    flags = [f'{target}_imputed', *[f'{f}_imputed' for f in NUMERIC]]
+    valid = ~frame[flags].fillna(1).ne(0).any(axis=1)
+    frame = frame.loc[valid, [*all_features, target]].dropna()
+    return frame[[*features, target]].copy()
 
 
 def train_ridge(
     frame, features, alpha=0.1, max_iter=100, tol=0.0001,
-    scaling='Z-score', seed=42, progress=None,
+    scaling='Z-score', seed=42, progress=None, dataset='Polska',
 ):
-    if not features or not set(features) <= set(FEATURES) or len(set(features)) != len(features):
-        raise ValueError('Wybierz poprawne, niepowtarzające się cechy wejściowe.')
+    started = perf_counter()
+    validate_features(features, dataset)
+    target = DATASETS[dataset]['target']
     features = list(features)
     if len(frame) < 30:
         raise ValueError('Potrzeba co najmniej 30 poprawnych rekordów.')
@@ -82,16 +114,16 @@ def train_ridge(
 
     numeric = [f for f in features if f in NUMERIC]
     categorical = [f for f in features if f not in NUMERIC]
-    frame = frame[[*features, TARGET]].copy()
-    frame[[*numeric, TARGET]] = frame[[*numeric, TARGET]].astype(float)
-    if not np.isfinite(frame[[*numeric, TARGET]].to_numpy()).all():
+    frame = frame[[*features, target]].copy()
+    frame[[*numeric, target]] = frame[[*numeric, target]].astype(float)
+    if not np.isfinite(frame[[*numeric, target]].to_numpy()).all():
         raise ValueError('Dane liczbowe i cena muszą zawierać skończone wartości.')
     for column in categorical:
         frame[column] = frame[column].astype('string').str.strip()
         if frame[column].isna().any() or frame[column].eq('').any():
             raise ValueError('Cechy kategoryczne nie mogą zawierać pustych wartości.')
         frame[column] = frame[column].astype(str)
-    X, y = frame[features], frame[TARGET]
+    X, y = frame[features], frame[target]
     X_train, X_rest, y_train, y_rest = train_test_split(X, y, test_size=0.3, random_state=seed)
     X_val, X_test, y_val, y_test = train_test_split(X_rest, y_rest, test_size=1 / 3, random_state=seed)
 
@@ -175,4 +207,7 @@ def train_ridge(
         X_test=X_test.copy(),
         y_test=y_test.copy(),
         converged=converged,
+        dataset=dataset,
+        elapsed=perf_counter() - started,
+        test_predictions=test_predictions,
     )

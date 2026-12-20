@@ -24,7 +24,7 @@ LABELS = {
 }
 
 
-# Zakresy zgodne z czyszczeniem danych w csv_to_db.py.
+
 PREDICTION_LIMITS = {
     'area_m2': (10, 2000),
     'rooms': (1, 20),
@@ -123,7 +123,6 @@ class LassoTab(ttk.Frame):
         self.status.set('Zmieniono zbiór. Rozpocznij uczenie.')
 
     def build_results(self):
-        # Prawy panel: Canvas i pionowy pasek przewijania.
         outer = ttk.Frame(self)
         outer.pack(side='left', fill='both', expand=True)
 
@@ -190,7 +189,6 @@ class LassoTab(ttk.Frame):
         self.prediction_label = ttk.Label(prediction_box, text='Najpierw naucz model.', justify='left')
         self.prediction_label.pack(anchor='w')
 
-        # Własny bindtag: kółko działa tylko w prawym panelu tej zakładki.
         self.wheel_tag = f'LassoScroll_{id(self)}'
         self.bind_class(self.wheel_tag, '<MouseWheel>', self.scroll_right)
         self.bind_class(self.wheel_tag, '<Button-4>', self.scroll_right)
@@ -199,7 +197,6 @@ class LassoTab(ttk.Frame):
         self.bind_wheel(self.scrollbar)
 
     def create_plot(self, parent, height):
-        # Stała wysokość wykresu, aby na małym ekranie nie był ściskany.
         holder = ttk.Frame(parent, height=height)
         holder.pack(fill='x', pady=4)
         holder.pack_propagate(False)
@@ -215,7 +212,6 @@ class LassoTab(ttk.Frame):
         self.update_scrollregion()
 
     def bind_wheel(self, widget):
-        # Tabela i rozwijane listy zachowują własne przewijanie.
         if not isinstance(widget, (ttk.Treeview, ttk.Combobox)):
             tags = widget.bindtags()
             if self.wheel_tag not in tags:
@@ -366,7 +362,6 @@ class LassoTab(ttk.Frame):
             text=self.training_summary + '\n\nTestowanie: ' + test_metrics
         )
 
-        # Wykresy w tysiącach waluty, aby skrócić etykiety osi.
         actual_k = actual / 1000
         predicted_k = predicted / 1000
 
